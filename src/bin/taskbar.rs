@@ -8997,7 +8997,10 @@ impl App {
         let battery_check = regular && refresh_on_change();
         // MCHOSE mice keep using their receiver on a charging dock. Ask for status here too,
         // instead of waiting for the full battery refresh interval (one minute by default).
-        let ids = if battery_check { self.quick_hardware() } else { HashSet::new() };
+        let mut ids = if battery_check { self.quick_hardware() } else { HashSet::new() };
+        if batteryhub::drivers::mchose_glw::k99_poll_due() {
+            ids.insert(batteryhub::drivers::mchose_glw::K99_RECEIVER);
+        }
         // AirPods only broadcast their state: listen for a moment so a bud taken out of the case
         // (or put back) shows within seconds.
         let airpods = battery_check && self.devices.keys().any(|k| k.starts_with("airpods:"));
@@ -15347,7 +15350,20 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 keep_timers_fast();
                 batteryhub::addons::store::set_sender(addon_host::send_to);
                 drawn::start(hwnd);
+                if !batteryhub::drivers::mchose_glw::register_k99_input(hwnd) {
+                    dbg_log("could not register for MCHOSE K99 V3 keyboard input");
+                }
                 LRESULT(0)
+            }
+            WM_INPUT => {
+                if batteryhub::drivers::mchose_glw::note_k99_input(lp) {
+                    with_app(|a| {
+                        if !a.game_pause(paused_for_game()) {
+                            a.start_quick();
+                        }
+                    });
+                }
+                DefWindowProcW(hwnd, msg, wp, lp)
             }
             addon_host::WM_WHEEL_CLEAR => {
                 addon_host::clear_stale_wheel(wp.0);
